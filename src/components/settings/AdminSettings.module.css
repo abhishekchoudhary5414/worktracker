@@ -1,0 +1,582 @@
+/* Uses only the theme variables defined in global.css */
+
+.page {
+    width: 100%;
+    padding: 0 0 96px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    color: var(--foreground);
+}
+
+.muted {
+    color: var(--muted);
+    font-size: 0.875rem;
+    line-height: 1.45;
+}
+
+/* ---------- Header ---------- */
+.header {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+
+.title {
+    margin: 0 0 2px;
+    font-size: 1.375rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+}
+
+.iconBadge {
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    background: var(--accent);
+    color: var(--primary);
+}
+
+.iconDanger {
+    background: var(--danger-bg);
+    color: var(--danger);
+}
+
+/* ---------- Layout ---------- */
+.layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+}
+
+.column {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+/* ---------- Cards ---------- */
+.card,
+.summary {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+
+.cardTitle {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--primary);
+}
+
+/* ---------- Form fields ---------- */
+.field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.875rem;
+    font-weight: 500;
+}
+
+.input {
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 12px;
+    font: inherit;
+    color: var(--foreground);
+    background: var(--background);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.input:hover {
+    border-color: var(--secondary);
+}
+
+.input:focus-visible {
+    outline: none;
+    background: var(--card);
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 22%, transparent);
+}
+
+.inputIcon {
+    position: relative;
+    color: var(--muted);
+}
+
+.inputIcon>svg {
+    position: absolute;
+    top: 50%;
+    left: 12px;
+    transform: translateY(-50%);
+    pointer-events: none;
+}
+
+.inputWithIcon {
+    padding-left: 38px;
+}
+
+.timeGrid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+}
+
+/* ---------- Rules ---------- */
+.ruleList {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.rule {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.rule:hover {
+    background: var(--background);
+    border-color: var(--secondary);
+}
+
+.ruleIcon {
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: var(--accent);
+    color: var(--primary);
+}
+
+.ruleText {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.ruleTitle {
+    font-weight: 600;
+    font-size: 0.9375rem;
+}
+
+.deadline {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px;
+    border-radius: 12px;
+    background: var(--warning-bg);
+    border: 1px solid var(--warning);
+    animation: reveal 0.2s ease;
+}
+
+.deadlineControl {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.deadlineControl .input {
+    width: 96px;
+}
+
+/* ---------- Switch ---------- */
+.switch {
+    flex: none;
+    position: relative;
+    width: 46px;
+    height: 26px;
+    padding: 0;
+    border: none;
+    border-radius: 999px;
+    background: var(--border);
+    cursor: pointer;
+    transition: background 0.2s ease;
+}
+
+.switch[aria-checked='true'] {
+    background: var(--success);
+}
+
+.switch:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+
+.switchThumb {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--card);
+    box-shadow: 0 1px 3px color-mix(in srgb, var(--foreground) 30%, transparent);
+    transition: transform 0.2s ease;
+}
+
+.switch[aria-checked='true'] .switchThumb {
+    transform: translateX(20px);
+}
+
+/* ---------- Summary ---------- */
+.summaryName {
+    margin: 0;
+    font-size: 1.125rem;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.summaryStats {
+    margin: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.stat {
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--accent);
+}
+
+.statWide {
+    grid-column: 1 / -1;
+}
+
+.stat dt {
+    font-size: 0.75rem;
+}
+
+.statValue {
+    margin: 2px 0 0;
+    font-weight: 600;
+    color: var(--primary);
+    overflow-wrap: anywhere;
+}
+
+.summaryHeading {
+    margin: 0;
+    font-size: 0.875rem;
+    font-weight: 600;
+}
+
+.summaryRules {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-size: 0.875rem;
+}
+
+.summaryRule {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.pill {
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+}
+
+.pillOn {
+    background: var(--success-bg);
+    color: var(--success);
+}
+
+.pillOff {
+    background: var(--danger-bg);
+    color: var(--danger);
+}
+
+/* ---------- Save bar ---------- */
+.saveBar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+    background: var(--card);
+    border-top: 1px solid var(--border);
+    box-shadow: 0 -4px 16px color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+
+.saveBarActive {
+    border-top-color: var(--warning);
+}
+
+.saveStatus {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.875rem;
+    color: var(--success);
+    font-weight: 500;
+}
+
+.saveBarActive .saveStatus {
+    color: var(--warning);
+}
+
+.dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--warning);
+}
+
+.saveActions {
+    display: grid;
+    grid-template-columns: 1fr 1.6fr;
+    gap: 10px;
+}
+
+/* ---------- Buttons ---------- */
+.btnPrimary,
+.btnGhost {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 18px;
+    font: inherit;
+    font-weight: 600;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+
+.btnPrimary {
+    background: var(--primary);
+    color: var(--card);
+}
+
+.btnPrimary:hover:not(:disabled) {
+    background: var(--primary-hover);
+}
+
+.btnGhost {
+    background: transparent;
+    color: var(--foreground);
+    border-color: var(--border);
+}
+
+.btnGhost:hover:not(:disabled) {
+    background: var(--accent);
+    border-color: var(--secondary);
+}
+
+.btnPrimary:focus-visible,
+.btnGhost:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+
+.btnPrimary:disabled,
+.btnGhost:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.spin {
+    animation: spin 0.9s linear infinite;
+}
+
+/* ---------- Error + loading ---------- */
+.errorState {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 40px 20px;
+    text-align: center;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+}
+
+.errorTitle {
+    margin: 0;
+    font-size: 1.125rem;
+}
+
+.skeleton {
+    border-radius: 16px;
+    background: linear-gradient(90deg,
+            var(--border) 25%,
+            var(--accent) 50%,
+            var(--border) 75%);
+    background-size: 200% 100%;
+    animation: shimmer 1.4s ease-in-out infinite;
+}
+
+.skeletonHeader {
+    height: 44px;
+    max-width: 320px;
+}
+
+.skeletonCard {
+    height: 180px;
+}
+
+.skeletonSummary {
+    height: 260px;
+}
+
+/* ---------- Animations ---------- */
+@keyframes spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@keyframes shimmer {
+    to {
+        background-position: -200% 0;
+    }
+}
+
+@keyframes reveal {
+    from {
+        opacity: 0;
+        transform: translateY(-4px);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    .spin,
+    .skeleton,
+    .deadline {
+        animation: none;
+    }
+
+    .switch,
+    .switchThumb,
+    .input,
+    .rule {
+        transition: none;
+    }
+}
+
+/* ---------- Tablet ---------- */
+@media (min-width: 640px) {
+    .page {
+        padding: 24px 24px 96px;
+        gap: 24px;
+    }
+
+    .title {
+        font-size: 1.625rem;
+    }
+
+    .card,
+    .summary {
+        padding: 24px;
+    }
+
+    .timeGrid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .summaryStats {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .statWide {
+        grid-column: auto;
+    }
+
+    .saveBar {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        padding-left: 24px;
+        padding-right: 24px;
+    }
+
+    .saveActions {
+        grid-template-columns: auto auto;
+    }
+}
+
+/* ---------- Laptop ---------- */
+@media (min-width: 1024px) {
+    .layout {
+        grid-template-columns: minmax(0, 1fr) 320px;
+        gap: 24px;
+    }
+
+    .summary {
+        position: sticky;
+        top: 24px;
+    }
+
+    .summaryStats {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .statWide {
+        grid-column: 1 / -1;
+    }
+}
+
+/* ---------- Desktop ---------- */
+@media (min-width: 1280px) {
+    .page {
+        padding-top: 32px;
+    }
+
+    .layout {
+        grid-template-columns: minmax(0, 1fr) 360px;
+        gap: 28px;
+    }
+}

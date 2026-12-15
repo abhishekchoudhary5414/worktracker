@@ -1,10 +1,24 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
-import AddIcon from '@mui/icons-material/Add';
-import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
-import ChevronRightIcon from '@mui/icons-material/ChevronRight';
-import AccessTimeIcon from '@mui/icons-material/AccessTime';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { ChangeEvent, FormEvent, ReactNode } from 'react';
+import {
+  CalendarDays,
+  CalendarOff,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  ExternalLink,
+  FileText,
+  Hourglass,
+  Layers,
+  LoaderCircle,
+  Plus,
+  Send,
+  Timer,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import { DailySlotView, DocumentAttachment } from '@/types';
 import {
   addDaysToDateString,
@@ -20,9 +34,61 @@ import { useToast } from '@/components/common/ToastProvider';
 import { compressFileForUpload } from '@/lib/utils/compress';
 import styles from './EmployeeDashboard.module.css';
 
+const TOTAL_SLOTS = 8;
+const FIRST_HOUR = 11;
+const LAST_HOUR = 19;
+const DURATION_OPTIONS = Array.from({ length: TOTAL_SLOTS }, (_, i) => i + 1);
+const PLACEHOLDERS = Array.from({ length: TOTAL_SLOTS }, (_, i) => i);
+
+const hourOf = (time: string) => Number(time.split(':')[0]);
+const toTime = (hour: number) => `${String(hour).padStart(2, '0')}:00`;
+
+interface TimeRange {
+  start: string;
+  end: string;
+  hours: number;
+}
+
+interface FormState {
+  slotId: number;
+  project: string;
+  description: string;
+  notes: string;
+}
+
+const EMPTY_FORM: FormState = { slotId: 1, project: '', description: '', notes: '' };
+const DEFAULT_TIME: TimeRange = { start: '11:00', end: '12:00', hours: 1 };
+
+async function sendJson(url: string, method: 'POST' | 'PATCH', body: unknown) {
+  const res = await fetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  return { ok: res.ok, error: (data.error as string | undefined) ?? '' };
+}
+
+function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+  return (
+    <div className={styles.field}>
+      <label className={styles.label} htmlFor={id}>
+        {label}
+      </label>
+      {children}
+    </div>
+  );
+}
+
+function slotTone(item: DailySlotView) {
+  if (item.report) return styles.slotDone;
+  if (item.status === 'IN_PROGRESS') return styles.slotCurrent;
+  return '';
+}
+
 export function EmployeeDashboardClient() {
   const { showToast } = useToast();
-  const [selectedDate, setSelectedDate] = useState<string>(() => getISTDateString());
+  const [selectedDate, setSelectedDate] = useState(() => getISTDateString());
   const [dailySlots, setDailySlots] = useState<DailySlotView[]>([]);
   const [isHolidayOrOff, setIsHolidayOrOff] = useState(false);
   const [holidayName, setHolidayName] = useState<string | null>(null);
@@ -31,15 +97,8 @@ export function EmployeeDashboardClient() {
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingReportId, setEditingReportId] = useState<string | null>(null);
-  const [formSlotId, setFormSlotId] = useState<number>(1);
-  const [durationHours, setDurationHours] = useState<number>(1);
-  const [startTime, setStartTime] = useState<string>('11:00');
-  const [endTime, setEndTime] = useState<string>('12:00');
-  const [formProject, setFormProject] = useState('');
-  const [formDescription, setFormDescription] = useState('');
-  const [formNotes, setFormNotes] = useState('');
-  const [documentUrl, setDocumentUrl] = useState<string | null>(null);
-  const [documentName, setDocumentName] = useState<string | null>(null);
+  const [form, setForm] = useState<FormState>(EMPTY_FORM);
+  const [time, setTime] = useState<TimeRange>(DEFAULT_TIME);
   const [documents, setDocuments] = useState<DocumentAttachment[]>([]);
   const [uploadingDoc, setUploadingDoc] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -49,12 +108,11 @@ export function EmployeeDashboardClient() {
     try {
       const res = await fetch(`/api/work-reports?mode=daily&date=${selectedDate}`);
       const data = await res.json();
-      if (res.ok) {
-        setDailySlots(data.dailySlots || []);
-        setIsHolidayOrOff(Boolean(data.isHolidayOrOff));
-        setHolidayName(data.holidayName || null);
-        setAllowEditing(data.allowReportEditing ?? true);
-      }
+      if (!res.ok) throw new Error('Request failed');
+      setDailySlots(data.dailySlots || []);
+      setIsHolidayOrOff(Boolean(data.isHolidayOrOff));
+      setHolidayName(data.holidayName || null);
+      setAllowEditing(data.allowReportEditing ?? true);
     } catch {
       showToast('Failed to load daily slots', 'error');
     } finally {
@@ -66,199 +124,163 @@ export function EmployeeDashboardClient() {
     fetchDaily();
   }, [fetchDaily]);
 
-  const submittedCount = dailySlots.filter((s) => s.report !== null).length;
-  const pendingCount = isHolidayOrOff ? 0 : Math.max(0, 8 - submittedCount);
-  const completionPct = Math.round((submittedCount / 8) * 100);
-  const latestReport = dailySlots
-    .map((s) => s.report)
-    .filter((r): r is NonNullable<typeof r> => r !== null)
-    .sort((a, b) => b.submittedAt.localeCompare(a.submittedAt))[0];
+  const { submittedCount, pendingCount, completionPct, latestReport, currentSlot } = useMemo(() => {
+    const reports = dailySlots.flatMap((s) => (s.report ? [s.report] : []));
+    const submitted = reports.length;
+    return {
+      submittedCount: submitted,
+      pendingCount: isHolidayOrOff ? 0 : Math.max(0, TOTAL_SLOTS - submitted),
+      completionPct: Math.round((submitted / TOTAL_SLOTS) * 100),
+      latestReport: reports.reduce<(typeof reports)[number] | undefined>(
+        (latest, r) => (!latest || r.submittedAt > latest.submittedAt ? r : latest),
+        undefined,
+      ),
+      currentSlot: dailySlots.find((s) => s.status === 'IN_PROGRESS'),
+    };
+  }, [dailySlots, isHolidayOrOff]);
 
-  const currentSlot = dailySlots.find((s) => s.status === 'IN_PROGRESS');
+  const locked = Boolean(editingReportId) && !allowEditing;
+  const selectedSlot = dailySlots.find((s) => s.slot.id === form.slotId)?.slot;
 
-  const openAddModal = (slotView?: DailySlotView) => {
-    if (slotView?.report) {
-      setEditingReportId(slotView.report.id);
-      setFormSlotId(slotView.slot.id);
-      setFormProject(slotView.report.projectName || '');
-      setFormDescription(slotView.report.workDescription);
-      setFormNotes(slotView.report.additionalNotes || '');
-      setDocumentUrl(slotView.report.documentUrl || null);
-      setDocumentName(slotView.report.documentName || null);
-      const existingDocs = Array.isArray(slotView.report.documents)
-        ? slotView.report.documents
-        : slotView.report.documentUrl
-        ? [{ url: slotView.report.documentUrl, name: slotView.report.documentName || 'Document' }]
-        : [];
-      setDocuments(existingDocs);
+  const getAutoFilledSlotIds = (hours: number, selectedEnd: string) => {
+    const endHour = hourOf(selectedEnd);
+    const startHour = endHour - hours;
+    return dailySlots
+      .filter((s) => hourOf(s.slot.startTime) >= startHour && hourOf(s.slot.endTime) <= endHour)
+      .map((s) => s.slot.id);
+  };
+
+  const autoFilledSlotIds = editingReportId
+    ? [form.slotId]
+    : getAutoFilledSlotIds(time.hours, time.end);
+
+  const patchForm = (patch: Partial<FormState>) => setForm((f) => ({ ...f, ...patch }));
+
+  const applyTime = (next: TimeRange) => {
+    setTime(next);
+    const [firstId] = getAutoFilledSlotIds(next.hours, next.end);
+    if (firstId !== undefined) patchForm({ slotId: firstId });
+  };
+
+  const handleStartOrDurationChange = (start: string, hours: number) => {
+    const startH = hourOf(start);
+    const endH = Math.min(LAST_HOUR, startH + hours);
+    applyTime({ start, end: toTime(endH), hours: Math.max(1, endH - startH) });
+  };
+
+  const handleEndTimeChange = (end: string) => {
+    const endH = hourOf(end);
+    let startH = hourOf(time.start);
+    if (startH >= endH) startH = Math.max(FIRST_HOUR, endH - 1);
+    applyTime({ start: toTime(startH), end, hours: Math.max(1, endH - startH) });
+  };
+
+  const openModal = (slotView?: DailySlotView) => {
+    const report = slotView?.report;
+    if (report) {
+      setEditingReportId(report.id);
+      setForm({
+        slotId: slotView.slot.id,
+        project: report.projectName || '',
+        description: report.workDescription,
+        notes: report.additionalNotes || '',
+      });
+      setDocuments(
+        Array.isArray(report.documents)
+          ? report.documents
+          : report.documentUrl
+            ? [{ url: report.documentUrl, name: report.documentName || 'Document' }]
+            : [],
+      );
     } else {
-      setEditingReportId(null);
-      const targetSlot =
+      const target =
         slotView?.slot ?? dailySlots.find((s) => !s.report)?.slot ?? dailySlots[0]?.slot;
-      setFormSlotId(targetSlot?.id ?? 1);
-      setDurationHours(1);
-      setStartTime(targetSlot?.startTime ?? '11:00');
-      setEndTime(targetSlot?.endTime ?? '12:00');
-      setFormProject('');
-      setFormDescription('');
-      setFormNotes('');
-      setDocumentUrl(null);
-      setDocumentName(null);
+      setEditingReportId(null);
+      setForm({ ...EMPTY_FORM, slotId: target?.id ?? 1 });
+      setTime({
+        start: target?.startTime ?? DEFAULT_TIME.start,
+        end: target?.endTime ?? DEFAULT_TIME.end,
+        hours: 1,
+      });
       setDocuments([]);
     }
     setModalOpen(true);
   };
 
-  const getAutoFilledSlotIds = (hours: number, selectedEnd: string): number[] => {
-    const endHour = Number(selectedEnd.split(':')[0]);
-    const startHour = endHour - hours;
-    return dailySlots
-      .filter((s) => {
-        const sStart = Number(s.slot.startTime.split(':')[0]);
-        const sEnd = Number(s.slot.endTime.split(':')[0]);
-        return sStart >= startHour && sEnd <= endHour;
-      })
-      .map((s) => s.slot.id);
-  };
-
-  const handleStartOrDurationChange = (newStart: string, newHours: number) => {
-    const startH = Number(newStart.split(':')[0]);
-    const endH = Math.min(19, startH + newHours);
-    const clampedHours = Math.max(1, endH - startH);
-    const computedEnd = `${String(endH).padStart(2, '0')}:00`;
-    setStartTime(newStart);
-    setDurationHours(clampedHours);
-    setEndTime(computedEnd);
-    const ids = getAutoFilledSlotIds(clampedHours, computedEnd);
-    if (ids.length > 0) setFormSlotId(ids[0]);
-  };
-
-  const handleEndTimeChange = (newEnd: string) => {
-    const endH = Number(newEnd.split(':')[0]);
-    let startH = Number(startTime.split(':')[0]);
-    if (startH >= endH) {
-      startH = Math.max(11, endH - 1);
-    }
-    const newStart = `${String(startH).padStart(2, '0')}:00`;
-    const newHours = Math.max(1, endH - startH);
-    setStartTime(newStart);
-    setEndTime(newEnd);
-    setDurationHours(newHours);
-    const ids = getAutoFilledSlotIds(newHours, newEnd);
-    if (ids.length > 0) setFormSlotId(ids[0]);
-  };
-
-  const autoFilledSlotIds = editingReportId
-    ? [formSlotId]
-    : getAutoFilledSlotIds(durationHours, endTime);
-
-  const selectedSlotObj = dailySlots.find((s) => s.slot.id === formSlotId)?.slot;
-
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
+  const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const input = e.target;
+    const files = Array.from(input.files || []);
     if (files.length === 0) return;
     setUploadingDoc(true);
     try {
-      const uploadedList: DocumentAttachment[] = [];
+      const uploaded: DocumentAttachment[] = [];
       for (const file of files) {
-        const compressed = await compressFileForUpload(file);
         const fd = new FormData();
-        fd.append('file', compressed);
+        fd.append('file', await compressFileForUpload(file));
         const res = await fetch('/api/upload', { method: 'POST', body: fd });
         const data = await res.json();
-        if (!res.ok) {
-          showToast(data.error || `Failed to upload ${file.name}`, 'error');
-        } else {
-          uploadedList.push({ url: data.url, name: data.name });
-        }
+        if (res.ok) uploaded.push({ url: data.url, name: data.name });
+        else showToast(data.error || `Failed to upload ${file.name}`, 'error');
       }
-      if (uploadedList.length > 0) {
-        const nextDocs = [...documents, ...uploadedList];
-        setDocuments(nextDocs);
-        setDocumentUrl(nextDocs[0].url);
-        setDocumentName(nextDocs[0].name);
-        showToast(
-          `${uploadedList.length} file(s) uploaded to Google Drive`,
-          'success'
-        );
+      if (uploaded.length > 0) {
+        setDocuments((prev) => [...prev, ...uploaded]);
+        showToast(`${uploaded.length} file(s) uploaded to Google Drive`, 'success');
       }
     } catch {
       showToast('Upload failed', 'error');
     } finally {
       setUploadingDoc(false);
-      e.target.value = '';
+      input.value = '';
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const removeDocument = (index: number) => {
+    showToast(`Removed ${documents[index].name}`, 'info');
+    setDocuments((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
+
+    const payload = {
+      projectName: form.project || null,
+      workDescription: form.description,
+      additionalNotes: form.notes || null,
+      documentUrl: documents[0]?.url ?? null,
+      documentName: documents[0]?.name ?? null,
+      documents,
+    };
+
     try {
       if (editingReportId) {
-        const res = await fetch(`/api/work-reports/${editingReportId}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            projectName: formProject || null,
-            workDescription: formDescription,
-            additionalNotes: formNotes || null,
-            documentUrl: documents[0]?.url || documentUrl,
-            documentName: documents[0]?.name || documentName,
-            documents,
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          showToast(data.error || 'Failed to update work report', 'error');
-        } else {
-          showToast('Work report updated', 'success');
-          setModalOpen(false);
-          fetchDaily();
+        const { ok, error } = await sendJson(`/api/work-reports/${editingReportId}`, 'PATCH', payload);
+        if (!ok) {
+          showToast(error || 'Failed to update work report', 'error');
+          return;
         }
-        return;
-      }
-
-      const targetIds =
-        autoFilledSlotIds.length > 0 ? autoFilledSlotIds : [formSlotId];
-
-      let successCount = 0;
-      let lastError = '';
-
-      for (const slotId of targetIds) {
-        const res = await fetch('/api/work-reports', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            workDate: selectedDate,
-            workSlotId: slotId,
-            projectName: formProject || null,
-            workDescription: formDescription,
-            additionalNotes: formNotes || null,
-            documentUrl: documents[0]?.url || documentUrl,
-            documentName: documents[0]?.name || documentName,
-            documents,
-          }),
-        });
-        const data = await res.json();
-        if (res.ok) {
-          successCount += 1;
-        } else {
-          lastError = data.error || 'Failed to save work report';
+        showToast('Work report updated', 'success');
+      } else {
+        const targetIds = autoFilledSlotIds.length > 0 ? autoFilledSlotIds : [form.slotId];
+        const results = await Promise.all(
+          targetIds.map((workSlotId) =>
+            sendJson('/api/work-reports', 'POST', { ...payload, workDate: selectedDate, workSlotId }),
+          ),
+        );
+        const successCount = results.filter((r) => r.ok).length;
+        if (successCount === 0) {
+          showToast(results.find((r) => r.error)?.error || 'Failed to save work report', 'error');
+          return;
         }
-      }
-
-      if (successCount > 0) {
         showToast(
           successCount > 1
             ? `Task logged across ${successCount} hourly slots`
             : 'Hourly work report submitted',
-          'success'
+          'success',
         );
-        setModalOpen(false);
-        fetchDaily();
-      } else {
-        showToast(lastError || 'Failed to save work report', 'error');
       }
+      setModalOpen(false);
+      fetchDaily();
     } catch {
       showToast('Network error', 'error');
     } finally {
@@ -266,416 +288,363 @@ export function EmployeeDashboardClient() {
     }
   };
 
+  const stats = [
+    { id: 'submitted', label: 'Submitted', value: `${submittedCount} / ${TOTAL_SLOTS}`, icon: FileText },
+    { id: 'pending', label: 'Pending', value: pendingCount, icon: Hourglass },
+    {
+      id: 'last',
+      label: 'Last submission',
+      value: latestReport ? formatISTTime(latestReport.submittedAt) : '—',
+      icon: Clock,
+    },
+  ];
+
   return (
-    <div>
+    <div className={styles.root}>
       <div className={styles.topBar}>
-        <div className={styles.dateNav}>
+        <div className={styles.dateNav} role="group" aria-label="Choose date">
           <button
             type="button"
-            className="btn btn-secondary btn-sm"
+            className={styles.iconBtn}
             onClick={() => setSelectedDate((d) => addDaysToDateString(d, -1))}
             aria-label="Previous day"
           >
-            <ChevronLeftIcon fontSize="small" />
+            <ChevronLeft size={18} />
           </button>
           <input
             type="date"
-            className="input-field"
-            style={{ width: 'auto' }}
+            className={styles.dateInput}
+            aria-label="Work date"
             value={selectedDate}
             onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
           />
           <button
             type="button"
-            className="btn btn-secondary btn-sm"
+            className={styles.iconBtn}
             onClick={() => setSelectedDate((d) => addDaysToDateString(d, 1))}
             aria-label="Next day"
           >
-            <ChevronRightIcon fontSize="small" />
+            <ChevronRight size={18} />
           </button>
           <button
             type="button"
-            className="btn btn-secondary btn-sm"
+            className={styles.todayBtn}
             onClick={() => setSelectedDate(getISTDateString())}
           >
             Today
           </button>
         </div>
 
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={() => openAddModal()}
-        >
-          <AddIcon fontSize="small" />
-          <span>Add Hourly Work Report</span>
+        <button type="button" className={styles.primaryBtn} onClick={() => openModal()}>
+          <Plus size={18} />
+          <span>Add hourly report</span>
         </button>
       </div>
 
+      <section className={styles.hero} aria-label="Daily progress">
+        <div className={styles.heroMain}>
+          <p className={styles.heroLabel}>{formatDisplayDate(selectedDate)}</p>
+          <p className={styles.heroValue}>{completionPct}%</p>
+          <p className={styles.heroSub}>
+            {submittedCount} of {TOTAL_SLOTS} hourly reports submitted
+          </p>
+        </div>
+
+        <ol className={styles.tracker} aria-label="Hourly slot progress">
+          {dailySlots.map((item) => (
+            <li
+              key={item.slot.id}
+              className={`${styles.segment} ${item.report
+                  ? styles.segmentDone
+                  : item.status === 'IN_PROGRESS'
+                    ? styles.segmentCurrent
+                    : ''
+                }`}
+              title={`${formatSlotRange(item.slot.startTime, item.slot.endTime)}${item.report ? ' · Submitted' : ''
+                }`}
+            >
+              <span className={styles.srOnly}>
+                {formatSlotRange(item.slot.startTime, item.slot.endTime)}
+                {item.report ? ', submitted' : ', not submitted'}
+              </span>
+            </li>
+          ))}
+        </ol>
+      </section>
+
       <div className={styles.statsGrid}>
-        <div className={`card ${styles.statCard}`}>
-          <span className={styles.statLabel}>Submitted Reports</span>
-          <span className={styles.statValue}>{submittedCount} / 8</span>
-        </div>
-        <div className={`card ${styles.statCard}`}>
-          <span className={styles.statLabel}>Pending Reports</span>
-          <span className={styles.statValue}>{pendingCount}</span>
-        </div>
-        <div className={`card ${styles.statCard}`}>
-          <span className={styles.statLabel}>Daily Completion</span>
-          <span className={styles.statValue}>{completionPct}%</span>
-        </div>
-        <div className={`card ${styles.statCard}`}>
-          <span className={styles.statLabel}>Last Submission</span>
-          <span className={styles.statValue} style={{ fontSize: '1.125rem' }}>
-            {latestReport ? formatISTTime(latestReport.submittedAt) : '—'}
-          </span>
-        </div>
+        {stats.map(({ id, label, value, icon: Icon }) => (
+          <div key={id} className={styles.statCard}>
+            <span className={styles.statIcon}>
+              <Icon size={18} />
+            </span>
+            <div className={styles.statText}>
+              <span className={styles.statLabel}>{label}</span>
+              <span className={styles.statValue}>{value}</span>
+            </div>
+          </div>
+        ))}
       </div>
 
       {currentSlot && (
-        <div className={styles.currentHourBanner}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <AccessTimeIcon color="action" />
-            <div>
-              <strong>
-                Current Slot:{' '}
-                {formatSlotRange(currentSlot.slot.startTime, currentSlot.slot.endTime)}
-              </strong>
-              <div style={{ fontSize: '0.8125rem', color: 'var(--muted)' }}>
-                {currentSlot.report
-                  ? 'Report submitted for the current hour.'
-                  : 'Reporting in progress — click to log your completed work.'}
-              </div>
-            </div>
+        <div className={styles.banner}>
+          <span className={styles.bannerIcon}>
+            <Timer size={20} />
+          </span>
+          <div className={styles.bannerText}>
+            <strong>
+              Current slot: {formatSlotRange(currentSlot.slot.startTime, currentSlot.slot.endTime)}
+            </strong>
+            <span>
+              {currentSlot.report
+                ? 'Report submitted for the current hour.'
+                : 'Log what you completed this hour.'}
+            </span>
           </div>
           {!currentSlot.report && (
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() => openAddModal(currentSlot)}
-            >
-              Log Current Hour
+            <button type="button" className={styles.primaryBtn} onClick={() => openModal(currentSlot)}>
+              Log current hour
             </button>
           )}
         </div>
       )}
 
       {isHolidayOrOff && (
-        <div
-          className="card"
-          style={{
-            padding: '12px 18px',
-            marginBottom: 20,
-            background: 'var(--accent)',
-            color: 'var(--primary)',
-            fontWeight: 600,
-          }}
-        >
-          {formatDisplayDate(selectedDate)} is{' '}
-          {holidayName ? `a Company Holiday (${holidayName})` : 'a Weekly Off Day'}.
+        <div className={styles.notice} role="status">
+          <CalendarOff size={18} />
+          <span>
+            {formatDisplayDate(selectedDate)} is{' '}
+            {holidayName ? `a company holiday (${holidayName})` : 'a weekly off day'}.
+          </span>
         </div>
       )}
 
-      {loading ? (
-        <div className="card" style={{ padding: 32, textAlign: 'center' }}>
-          Loading hourly slots...
-        </div>
-      ) : (
-        <div className={styles.slotsGrid}>
-          {dailySlots.map((item) => (
+      <div className={styles.slotsGrid} aria-busy={loading}>
+        {loading
+          ? PLACEHOLDERS.map((n) => (
+            <div key={n} className={styles.skeletonCard}>
+              <div className={`${styles.skeleton} ${styles.skeletonShort}`} />
+              <div className={`${styles.skeleton} ${styles.skeletonWide}`} />
+              <div className={`${styles.skeleton} ${styles.skeletonMedium}`} />
+            </div>
+          ))
+          : dailySlots.map((item) => (
             <button
               key={item.slot.id}
               type="button"
-              className={`card ${styles.slotCard}`}
-              onClick={() => openAddModal(item)}
+              className={`${styles.slotCard} ${slotTone(item)}`}
+              onClick={() => openModal(item)}
             >
-              <div className={styles.slotCardTop}>
+              <span className={styles.slotTop}>
                 <span className={styles.slotNumber}>Slot {item.slot.slotNumber}</span>
                 <StatusBadge status={item.status} />
-              </div>
-              <div className={styles.slotTime}>
+              </span>
+              <span className={styles.slotTime}>
                 {formatSlotRange(item.slot.startTime, item.slot.endTime)}
-              </div>
-              <div className={styles.slotDesc}>
-                {item.report
-                  ? item.report.workDescription
-                  : 'No work report submitted yet. Click to add.'}
-              </div>
-              <div className={styles.slotFooter}>
-                <span>{item.report?.projectName || 'No project'}</span>
-                <span>
-                  {item.report ? formatISTTime(item.report.submittedAt) : 'Click to log'}
-                </span>
-              </div>
+              </span>
+              <span className={styles.slotDesc}>
+                {item.report ? item.report.workDescription : 'No report yet. Select to add one.'}
+              </span>
+              <span className={styles.slotFooter}>
+                <span className={styles.slotProject}>{item.report?.projectName || 'No project'}</span>
+                <span>{item.report ? formatISTTime(item.report.submittedAt) : 'Add report'}</span>
+              </span>
             </button>
           ))}
-        </div>
-      )}
+      </div>
 
       <Modal
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={
-          editingReportId ? 'Edit Hourly Work Report' : 'Add Hourly Work Report'
-        }
+        title={editingReportId ? 'Edit hourly work report' : 'Add hourly work report'}
       >
         <form className={styles.modalForm} onSubmit={handleSubmit}>
+          <div className={styles.summary}>
+            <span>
+              <CalendarDays size={16} />
+              {formatDisplayDate(selectedDate)}
+            </span>
+            {selectedSlot && (
+              <span>
+                <Clock size={16} />
+                {format24hTo12h(selectedSlot.startTime)} – {format24hTo12h(selectedSlot.endTime)}
+              </span>
+            )}
+          </div>
+
           {!editingReportId && (
-            <>
-              <div className={styles.row2}>
-                <div className="form-group">
-                  <label className="form-label">Task Start Time</label>
-                  <select
-                    className="select-field"
-                    value={startTime}
-                    onChange={(e) =>
-                      handleStartOrDurationChange(e.target.value, durationHours)
-                    }
-                  >
-                    {dailySlots.map((s) => (
-                      <option key={s.slot.id} value={s.slot.startTime}>
-                        {format24hTo12h(s.slot.startTime)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="form-group">
-                  <label className="form-label">Task End Time</label>
-                  <select
-                    className="select-field"
-                    value={endTime}
-                    onChange={(e) => handleEndTimeChange(e.target.value)}
-                  >
-                    {dailySlots.map((s) => (
-                      <option key={s.slot.id} value={s.slot.endTime}>
-                        {format24hTo12h(s.slot.endTime)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              <div className="form-group">
-                <label className="form-label">How Much Worked (Hours)</label>
+            <div className={styles.row3}>
+              <Field id="task-start" label="Start time">
                 <select
-                  className="select-field"
-                  value={durationHours}
-                  onChange={(e) =>
-                    handleStartOrDurationChange(startTime, Number(e.target.value))
-                  }
+                  id="task-start"
+                  className={styles.control}
+                  value={time.start}
+                  onChange={(e) => handleStartOrDurationChange(e.target.value, time.hours)}
                 >
-                  {[1, 2, 3, 4, 5, 6, 7, 8].map((h) => (
-                    <option key={h} value={h}>
-                      {h} {h === 1 ? 'Hour' : 'Hours'}
+                  {dailySlots.map((s) => (
+                    <option key={s.slot.id} value={s.slot.startTime}>
+                      {format24hTo12h(s.slot.startTime)}
                     </option>
                   ))}
                 </select>
-              </div>
-            </>
+              </Field>
+              <Field id="task-end" label="End time">
+                <select
+                  id="task-end"
+                  className={styles.control}
+                  value={time.end}
+                  onChange={(e) => handleEndTimeChange(e.target.value)}
+                >
+                  {dailySlots.map((s) => (
+                    <option key={s.slot.id} value={s.slot.endTime}>
+                      {format24hTo12h(s.slot.endTime)}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field id="task-hours" label="Hours worked">
+                <select
+                  id="task-hours"
+                  className={styles.control}
+                  value={time.hours}
+                  onChange={(e) => handleStartOrDurationChange(time.start, Number(e.target.value))}
+                >
+                  {DURATION_OPTIONS.map((h) => (
+                    <option key={h} value={h}>
+                      {h} {h === 1 ? 'hour' : 'hours'}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
           )}
 
-          {!editingReportId && autoFilledSlotIds.length > 0 && (
-            <div
-              style={{
-                padding: '8px 12px',
-                borderRadius: 'var(--radius-sm)',
-                background: 'var(--accent)',
-                color: 'var(--primary)',
-                fontSize: '0.8125rem',
-                fontWeight: 600,
-              }}
+          <Field id="task-slot" label="Hourly time slot">
+            <select
+              id="task-slot"
+              className={styles.control}
+              value={form.slotId}
+              onChange={(e) => patchForm({ slotId: Number(e.target.value) })}
+              disabled={Boolean(editingReportId)}
             >
-              Auto-filled Slots:{' '}
-              {autoFilledSlotIds
-                .map((id) => {
-                  const s = dailySlots.find((d) => d.slot.id === id)?.slot;
-                  return s
-                    ? `#${s.slotNumber} (${formatSlotRange(s.startTime, s.endTime)})`
-                    : `#${id}`;
-                })
-                .join(', ')}
+              {dailySlots.map((s) => (
+                <option key={s.slot.id} value={s.slot.id}>
+                  Slot {s.slot.slotNumber}: {formatSlotRange(s.slot.startTime, s.slot.endTime)}
+                </option>
+              ))}
+            </select>
+          </Field>
+
+          {!editingReportId && autoFilledSlotIds.length > 1 && (
+            <div className={styles.autoFill}>
+              <Layers size={16} />
+              <span>
+                This report will be saved to slots{' '}
+                {autoFilledSlotIds
+                  .map((id) => dailySlots.find((d) => d.slot.id === id)?.slot.slotNumber ?? id)
+                  .map((n) => `#${n}`)
+                  .join(', ')}
+                .
+              </span>
             </div>
           )}
 
-          <div className={styles.row2}>
-            <div className="form-group">
-              <label className="form-label">Work Date</label>
-              <input
-                type="text"
-                className="input-field"
-                value={formatDisplayDate(selectedDate)}
-                disabled
-              />
-            </div>
-            <div className="form-group">
-              <label className="form-label">Hourly Time Slot</label>
-              <select
-                className="select-field"
-                value={formSlotId}
-                onChange={(e) => setFormSlotId(Number(e.target.value))}
-                disabled={Boolean(editingReportId)}
-              >
-                {dailySlots.map((s) => (
-                  <option key={s.slot.id} value={s.slot.id}>
-                    Slot {s.slot.slotNumber}:{' '}
-                    {formatSlotRange(s.slot.startTime, s.slot.endTime)}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {selectedSlotObj && (
-            <div className={styles.row2}>
-              <div className="form-group">
-                <label className="form-label">Start Time</label>
-                <input
-                  type="text"
-                  className="input-field"
-                  value={format24hTo12h(selectedSlotObj.startTime)}
-                  disabled
-                />
-              </div>
-              <div className="form-group">
-                <label className="form-label">End Time</label>
-                <input
-                  type="text"
-                  className="input-field"
-                  value={format24hTo12h(selectedSlotObj.endTime)}
-                  disabled
-                />
-              </div>
-            </div>
-          )}
-
-          <div className="form-group">
-            <label className="form-label">Project Name (Optional)</label>
+          <Field id="task-project" label="Project name (optional)">
             <input
+              id="task-project"
               type="text"
-              className="input-field"
-              placeholder="e.g. Company Website"
-              value={formProject}
-              onChange={(e) => setFormProject(e.target.value)}
-              disabled={Boolean(editingReportId) && !allowEditing}
+              className={styles.control}
+              placeholder="e.g. Company website"
+              value={form.project}
+              onChange={(e) => patchForm({ project: e.target.value })}
+              disabled={locked}
             />
-          </div>
+          </Field>
 
-          <div className="form-group">
-            <label className="form-label">Work Description *</label>
+          <Field id="task-description" label="Work description *">
             <textarea
-              className="textarea-field"
+              id="task-description"
+              className={styles.control}
               rows={4}
-              placeholder="Describe what you accomplished during this hour..."
-              value={formDescription}
-              onChange={(e) => setFormDescription(e.target.value)}
+              placeholder="Describe what you accomplished this hour"
+              value={form.description}
+              onChange={(e) => patchForm({ description: e.target.value })}
               required
               minLength={3}
-              disabled={Boolean(editingReportId) && !allowEditing}
+              disabled={locked}
             />
-          </div>
+          </Field>
 
-          <div className="form-group">
-            <label className="form-label">Additional Notes (Optional)</label>
+          <Field id="task-notes" label="Additional notes (optional)">
             <textarea
-              className="textarea-field"
+              id="task-notes"
+              className={styles.control}
               rows={2}
-              placeholder="Any blockers, dependencies, or notes..."
-              value={formNotes}
-              onChange={(e) => setFormNotes(e.target.value)}
-              disabled={Boolean(editingReportId) && !allowEditing}
+              placeholder="Blockers, dependencies or notes"
+              value={form.notes}
+              onChange={(e) => patchForm({ notes: e.target.value })}
+              disabled={locked}
             />
-          </div>
+          </Field>
 
-          <div className="form-group">
-            <label className="form-label">
-              Attach Document (Image or PDF — Compressed &amp; Uploaded to Drive)
+          <div className={styles.field}>
+            <span className={styles.label}>Attachments (images or PDF)</span>
+            <label className={`${styles.upload} ${uploadingDoc || locked ? styles.uploadDisabled : ''}`}>
+              {uploadingDoc ? (
+                <LoaderCircle size={18} className={styles.spin} />
+              ) : (
+                <Upload size={18} />
+              )}
+              <span>{uploadingDoc ? 'Compressing and uploading…' : 'Choose files to upload'}</span>
+              <input
+                type="file"
+                multiple
+                accept="image/*,application/pdf"
+                className={styles.srOnly}
+                onChange={handleFileChange}
+                disabled={uploadingDoc || locked}
+              />
             </label>
-            <input
-              type="file"
-              multiple
-              accept="image/*,application/pdf"
-              className="input-field"
-              onChange={handleFileChange}
-              disabled={uploadingDoc || (Boolean(editingReportId) && !allowEditing)}
-            />
-            {uploadingDoc && (
-              <span style={{ fontSize: '0.8125rem', color: 'var(--primary)' }}>
-                Compressing &amp; uploading to Google Drive...
-              </span>
-            )}
-            {documents.length > 0 && !uploadingDoc && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>
+
+            {documents.length > 0 && (
+              <ul className={styles.docs}>
                 {documents.map((doc, idx) => (
-                  <div
-                    key={`${doc.url}-${idx}`}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      fontSize: '0.8125rem',
-                      color: 'var(--success)',
-                      background: 'var(--background)',
-                      padding: '4px 8px',
-                      borderRadius: 'var(--radius-sm)',
-                    }}
-                  >
-                    <span>Attached: <strong>{doc.name}</strong></span>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      <a
-                        href={doc.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        style={{
-                          color: 'var(--primary)',
-                          fontSize: '0.75rem',
-                          fontWeight: 600,
-                          textDecoration: 'underline',
-                        }}
+                  <li key={`${doc.url}-${idx}`} className={styles.doc}>
+                    <FileText size={16} />
+                    <span className={styles.docName}>{doc.name}</span>
+                    <a
+                      href={doc.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={styles.docBtn}
+                      aria-label={`View ${doc.name}`}
+                    >
+                      <ExternalLink size={16} />
+                    </a>
+                    {!locked && (
+                      <button
+                        type="button"
+                        className={`${styles.docBtn} ${styles.docRemove}`}
+                        aria-label={`Remove ${doc.name}`}
+                        onClick={() => removeDocument(idx)}
                       >
-                        View
-                      </a>
-                      {(!editingReportId || allowEditing) && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const next = documents.filter((_, i) => i !== idx);
-                            setDocuments(next);
-                            setDocumentUrl(next[0]?.url || null);
-                            setDocumentName(next[0]?.name || null);
-                            showToast(`Removed ${doc.name}`, 'info');
-                          }}
-                          style={{
-                            background: 'transparent',
-                            border: 'none',
-                            color: 'var(--danger)',
-                            fontSize: '0.75rem',
-                          }}
-                        >
-                          Remove
-                        </button>
-                      )}
-                    </div>
-                  </div>
+                        <Trash2 size={16} />
+                      </button>
+                    )}
+                  </li>
                 ))}
-              </div>
+              </ul>
             )}
           </div>
 
           <div className={styles.modalFooter}>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setModalOpen(false)}
-            >
+            <button type="button" className={styles.secondaryBtn} onClick={() => setModalOpen(false)}>
               Cancel
             </button>
-            {(!editingReportId || allowEditing) && (
-              <button
-                type="submit"
-                className="btn btn-primary"
-                disabled={submitting}
-              >
-                {submitting ? 'Saving...' : 'Save Work Report'}
+            {!locked && (
+              <button type="submit" className={styles.primaryBtn} disabled={submitting}>
+                {submitting ? <LoaderCircle size={16} className={styles.spin} /> : <Send size={16} />}
+                <span>{submitting ? 'Saving…' : 'Save report'}</span>
               </button>
             )}
           </div>

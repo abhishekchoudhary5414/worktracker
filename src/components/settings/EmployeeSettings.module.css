@@ -1,0 +1,358 @@
+/* Uses only the theme variables defined in global.css */
+
+.page {
+    width: 100%;
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    color: var(--foreground);
+}
+
+.muted {
+    color: var(--muted);
+    font-size: 0.875rem;
+    line-height: 1.45;
+}
+
+/* ---------- Header ---------- */
+.header {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+
+.title {
+    margin: 0 0 2px;
+    font-size: 1.375rem;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+}
+
+.iconBadge {
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    background: var(--accent);
+    color: var(--primary);
+}
+
+/* ---------- Layout ---------- */
+.layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+}
+
+.card,
+.aside {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+
+.cardTitle {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--primary);
+}
+
+/* ---------- Fields ---------- */
+.field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.label {
+    font-size: 0.875rem;
+    font-weight: 500;
+}
+
+.inputWrap {
+    position: relative;
+    color: var(--muted);
+}
+
+.leadIcon {
+    position: absolute;
+    top: 50%;
+    left: 12px;
+    transform: translateY(-50%);
+    pointer-events: none;
+}
+
+.input {
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 44px 10px 38px;
+    font: inherit;
+    color: var(--foreground);
+    background: var(--background);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.input::placeholder {
+    color: var(--muted);
+}
+
+.input:hover {
+    border-color: var(--secondary);
+}
+
+.input:focus-visible {
+    outline: none;
+    background: var(--card);
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 22%, transparent);
+}
+
+.eyeBtn {
+    position: absolute;
+    top: 50%;
+    right: 4px;
+    transform: translateY(-50%);
+    display: inline-grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+
+.eyeBtn:hover {
+    background: var(--accent);
+    color: var(--primary);
+}
+
+.eyeBtn:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 1px;
+}
+
+/* ---------- Strength meter ---------- */
+.strength {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.bars {
+    flex: 1;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+    --meter: var(--danger);
+}
+
+.levelWeak {
+    --meter: var(--danger);
+}
+
+.levelFair {
+    --meter: var(--warning);
+}
+
+.levelGood {
+    --meter: var(--secondary);
+}
+
+.levelStrong {
+    --meter: var(--success);
+}
+
+.bar {
+    height: 6px;
+    border-radius: 999px;
+    background: var(--border);
+    transition: background 0.2s ease;
+}
+
+.barOn {
+    background: var(--meter);
+}
+
+.strengthLabel {
+    min-width: 64px;
+    text-align: right;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--muted);
+}
+
+/* ---------- Checklist ---------- */
+.checkList {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    font-size: 0.9375rem;
+}
+
+.checkItem {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.pill {
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    transition: background 0.2s ease, color 0.2s ease;
+}
+
+.pillOn {
+    background: var(--success-bg);
+    color: var(--success);
+}
+
+.pillOff {
+    background: var(--danger-bg);
+    color: var(--danger);
+}
+
+.tip {
+    margin: 0;
+    padding: 12px;
+    border-radius: 10px;
+    background: var(--warning-bg);
+    border: 1px solid var(--warning);
+    font-size: 0.8125rem;
+    line-height: 1.45;
+}
+
+/* ---------- Button ---------- */
+.actions {
+    display: flex;
+    margin-top: 4px;
+}
+
+.btnPrimary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 46px;
+    padding: 0 20px;
+    font: inherit;
+    font-weight: 600;
+    color: var(--card);
+    background: var(--primary);
+    border: none;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: background 0.15s ease, opacity 0.15s ease;
+}
+
+.btnPrimary:hover:not(:disabled) {
+    background: var(--primary-hover);
+}
+
+.btnPrimary:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+
+.btnPrimary:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.spin {
+    animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .spin {
+        animation: none;
+    }
+
+    .input,
+    .bar,
+    .pill,
+    .eyeBtn {
+        transition: none;
+    }
+}
+
+/* ---------- Tablet ---------- */
+@media (min-width: 640px) {
+    .page {
+        padding: 24px;
+        gap: 24px;
+    }
+
+    .title {
+        font-size: 1.625rem;
+    }
+
+    .card,
+    .aside {
+        padding: 24px;
+    }
+
+    .btnPrimary {
+        width: auto;
+        margin-left: auto;
+    }
+}
+
+/* ---------- Laptop ---------- */
+@media (min-width: 1024px) {
+    .layout {
+        grid-template-columns: minmax(0, 1fr) 300px;
+        gap: 24px;
+    }
+
+    .aside {
+        position: sticky;
+        top: 24px;
+    }
+}
+
+/* ---------- Desktop ---------- */
+@media (min-width: 1280px) {
+    .page {
+        padding-top: 32px;
+    }
+
+    .layout {
+        grid-template-columns: minmax(0, 1fr) 340px;
+        gap: 28px;
+    }
+}

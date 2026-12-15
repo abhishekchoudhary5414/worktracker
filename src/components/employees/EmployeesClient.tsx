@@ -1,551 +1,587 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
-import AddIcon from '@mui/icons-material/Add';
-import EditIcon from '@mui/icons-material/Edit';
-import LockResetIcon from '@mui/icons-material/LockReset';
-import AssignmentIcon from '@mui/icons-material/Assignment';
+import {
+  ChevronLeft,
+  ChevronRight,
+  ClipboardList,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Loader2,
+  Pencil,
+  Plus,
+  Search,
+  UserCheck,
+  UserRound,
+  UserX,
+  Users,
+} from 'lucide-react';
 import { EmployeeSummaryDTO } from '@/types';
 import { formatDisplayDate } from '@/lib/utils/timezone';
 import { Modal } from '@/components/common/Modal';
 import { useToast } from '@/components/common/ToastProvider';
 import styles from './Employees.module.css';
 
+const PAGE_SIZE = 15;
+const DAILY_SLOTS = 8;
+const SLOT_MARKERS = Array.from({ length: DAILY_SLOTS }, (_, i) => i);
+
+const STATUS_FILTERS = [
+  { value: 'all', label: 'All' },
+  { value: 'active', label: 'Active' },
+  { value: 'inactive', label: 'Inactive' },
+] as const;
+
+const EMPTY_FORM = {
+  name: '',
+  email: '',
+  employeeCode: '',
+  designation: '',
+  joiningDate: '',
+  password: '',
+  isActive: true,
+};
+
+type FormState = typeof EMPTY_FORM;
+
+type ModalState =
+  | { type: 'add' }
+  | { type: 'edit'; emp: EmployeeSummaryDTO }
+  | { type: 'reset'; emp: EmployeeSummaryDTO }
+  | null;
+
+const getInitials = (name: string) =>
+  name
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join('');
+
+const getSlotLevel = (count: number) =>
+  count >= DAILY_SLOTS ? 'full' : count > 0 ? 'partial' : 'none';
+
 export function EmployeesClient() {
   const { showToast } = useToast();
+
   const [employees, setEmployees] = useState<EmployeeSummaryDTO[]>([]);
   const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('all');
-  const [sortBy, setSortBy] = useState('name');
   const [loading, setLoading] = useState(true);
 
-  const [addOpen, setAddOpen] = useState(false);
-  const [editEmp, setEditEmp] = useState<EmployeeSummaryDTO | null>(null);
-  const [resetEmp, setResetEmp] = useState<EmployeeSummaryDTO | null>(null);
+  const [page, setPage] = useState(1);
+  const [status, setStatus] = useState<string>('all');
+  const [sortBy, setSortBy] = useState('name');
+  const [searchInput, setSearchInput] = useState('');
+  const [search, setSearch] = useState('');
 
-  // Add form state
-  const [formName, setFormName] = useState('');
-  const [formEmail, setFormEmail] = useState('');
-  const [formCode, setFormCode] = useState('');
-  const [formDesig, setFormDesig] = useState('');
-  const [formJoining, setFormJoining] = useState('');
-  const [formPassword, setFormPassword] = useState('');
-  const [formActive, setFormActive] = useState(true);
+  const [modal, setModal] = useState<ModalState>(null);
+  const [form, setForm] = useState<FormState>(EMPTY_FORM);
+  const [newPassword, setNewPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  // Reset password state
-  const [newPassword, setNewPassword] = useState('');
+  // Debounce search so we don't hit the API on every keystroke.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearch(searchInput.trim());
+      setPage(1);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
 
-  const fetchEmployees = useCallback(async () => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams({
-        page: String(page),
-        limit: '15',
-        status,
-        sortBy,
-        search,
-      });
-      const res = await fetch(`/api/admin/employees?${params.toString()}`);
-      const data = await res.json();
-      if (res.ok) {
-        setEmployees(data.items || []);
-        setTotal(data.total || 0);
-        setTotalPages(data.totalPages || 1);
+  const fetchEmployees = useCallback(
+    async (signal?: AbortSignal) => {
+      setLoading(true);
+      try {
+        const params = new URLSearchParams({
+          page: String(page),
+          limit: String(PAGE_SIZE),
+          status,
+          sortBy,
+          search,
+        });
+        const res = await fetch(`/api/admin/employees?${params}`, { signal });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+        setEmployees(data.items ?? []);
+        setTotal(data.total ?? 0);
+        setTotalPages(data.totalPages ?? 1);
+      } catch (err) {
+        if ((err as Error).name === 'AbortError') return;
+        showToast('Failed to load employees', 'error');
+      } finally {
+        if (!signal?.aborted) setLoading(false);
       }
-    } catch {
-      showToast('Failed to load employees', 'error');
-    } finally {
-      setLoading(false);
-    }
-  }, [page, status, sortBy, search, showToast]);
+    },
+    [page, status, sortBy, search, showToast]
+  );
 
   useEffect(() => {
-    fetchEmployees();
+    const controller = new AbortController();
+    fetchEmployees(controller.signal);
+    return () => controller.abort();
   }, [fetchEmployees]);
 
-  const handleAddSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const send = async (
+    url: string,
+    method: 'POST' | 'PATCH',
+    body: unknown,
+    successMsg: string,
+    failMsg: string
+  ) => {
     setSubmitting(true);
     try {
-      const res = await fetch('/api/admin/employees', {
-        method: 'POST',
+      const res = await fetch(url, {
+        method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: formName,
-          email: formEmail,
-          employeeCode: formCode,
-          designation: formDesig,
-          joiningDate: formJoining,
-          password: formPassword,
-          isActive: formActive,
-        }),
+        body: JSON.stringify(body),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        showToast(data.error || 'Failed to create employee', 'error');
-      } else {
-        showToast('Employee account created successfully', 'success');
-        setAddOpen(false);
-        setFormName('');
-        setFormEmail('');
-        setFormCode('');
-        setFormDesig('');
-        setFormJoining('');
-        setFormPassword('');
-        setFormActive(true);
-        fetchEmployees();
+        showToast(data.error || failMsg, 'error');
+        return false;
       }
+      showToast(successMsg, 'success');
+      return true;
     } catch {
       showToast('Network error', 'error');
+      return false;
     } finally {
       setSubmitting(false);
     }
   };
 
-  const openEditModal = (emp: EmployeeSummaryDTO) => {
-    setEditEmp(emp);
-    setFormName(emp.name);
-    setFormEmail(emp.email);
-    setFormDesig(emp.designation);
-    setFormJoining(emp.joiningDate);
-    setFormActive(emp.isActive);
+  const closeModal = () => {
+    setModal(null);
+    setForm(EMPTY_FORM);
+    setNewPassword('');
+    setShowPassword(false);
   };
 
-  const handleEditSubmit = async (e: React.FormEvent) => {
+  const openAdd = () => {
+    setForm(EMPTY_FORM);
+    setModal({ type: 'add' });
+  };
+
+  const openEdit = (emp: EmployeeSummaryDTO) => {
+    setForm({
+      ...EMPTY_FORM,
+      name: emp.name,
+      email: emp.email,
+      designation: emp.designation,
+      joiningDate: emp.joiningDate,
+      isActive: emp.isActive,
+    });
+    setModal({ type: 'edit', emp });
+  };
+
+  const setField = <K extends keyof FormState>(key: K, value: FormState[K]) =>
+    setForm((prev) => ({ ...prev, [key]: value }));
+
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!editEmp) return;
-    setSubmitting(true);
-    try {
-      const res = await fetch(`/api/admin/employees/${editEmp.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: formName,
-          email: formEmail,
-          designation: formDesig,
-          joiningDate: formJoining,
-          isActive: formActive,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        showToast(data.error || 'Failed to update employee', 'error');
-      } else {
-        showToast('Employee updated successfully', 'success');
-        setEditEmp(null);
+    if (modal?.type === 'add') {
+      const ok = await send(
+        '/api/admin/employees',
+        'POST',
+        form,
+        'Employee account created',
+        'Failed to create employee'
+      );
+      if (ok) {
+        closeModal();
         fetchEmployees();
       }
-    } catch {
-      showToast('Network error', 'error');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleResetPassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!resetEmp) return;
-    setSubmitting(true);
-    try {
-      const res = await fetch(`/api/admin/employees/${resetEmp.id}/reset-password`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ newPassword }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        showToast(data.error || 'Failed to reset password', 'error');
-      } else {
-        showToast(`Password reset for ${resetEmp.name}`, 'success');
-        setResetEmp(null);
-        setNewPassword('');
+    } else if (modal?.type === 'edit') {
+      const { name, email, designation, joiningDate, isActive } = form;
+      const ok = await send(
+        `/api/admin/employees/${modal.emp.id}`,
+        'PATCH',
+        { name, email, designation, joiningDate, isActive },
+        'Employee updated',
+        'Failed to update employee'
+      );
+      if (ok) {
+        closeModal();
+        fetchEmployees();
       }
-    } catch {
-      showToast('Network error', 'error');
-    } finally {
-      setSubmitting(false);
+    } else if (modal?.type === 'reset') {
+      const ok = await send(
+        `/api/admin/employees/${modal.emp.id}/reset-password`,
+        'POST',
+        { newPassword },
+        `Password reset for ${modal.emp.name}`,
+        'Failed to reset password'
+      );
+      if (ok) closeModal();
     }
   };
 
   const handleToggleStatus = async (emp: EmployeeSummaryDTO) => {
-    try {
-      const res = await fetch(`/api/admin/employees/${emp.id}/status`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ isActive: !emp.isActive }),
-      });
-      if (res.ok) {
-        showToast(
-          `${emp.name} ${!emp.isActive ? 'activated' : 'deactivated'}`,
-          'success'
-        );
-        fetchEmployees();
-      } else {
-        showToast('Failed to update status', 'error');
-      }
-    } catch {
-      showToast('Network error', 'error');
-    }
+    const next = !emp.isActive;
+    const ok = await send(
+      `/api/admin/employees/${emp.id}/status`,
+      'PATCH',
+      { isActive: next },
+      `${emp.name} ${next ? 'activated' : 'deactivated'}`,
+      'Failed to update status'
+    );
+    if (ok) fetchEmployees();
   };
 
+  const isFormModal = modal?.type === 'add' || modal?.type === 'edit';
+  const modalTitle =
+    modal?.type === 'add'
+      ? 'Add employee'
+      : modal?.type === 'edit'
+        ? `Edit ${modal.emp.name}`
+        : modal?.type === 'reset'
+          ? `Reset password for ${modal.emp.name}`
+          : '';
+  const submitLabel =
+    modal?.type === 'add'
+      ? 'Create employee'
+      : modal?.type === 'edit'
+        ? 'Save changes'
+        : 'Reset password';
+
+  const passwordToggle = (
+    <button
+      type="button"
+      className={styles.passwordToggle}
+      onClick={() => setShowPassword((v) => !v)}
+      aria-label={showPassword ? 'Hide password' : 'Show password'}
+    >
+      {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+    </button>
+  );
+
   return (
-    <div>
+    <div className={styles.page}>
+      {/* Toolbar */}
       <div className={styles.toolbar}>
-        <div className={styles.filters}>
+        <div className={styles.searchWrap}>
+          <Search size={16} className={styles.searchIcon} aria-hidden />
           <input
-            type="text"
+            type="search"
             className={`input-field ${styles.searchInput}`}
-            placeholder="Search name, email, or ID..."
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
-            }}
+            placeholder="Search by name, email or ID"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            aria-label="Search employees"
           />
-          <select
-            className={`select-field ${styles.filterSelect}`}
-            value={status}
-            onChange={(e) => {
-              setStatus(e.target.value);
-              setPage(1);
-            }}
-          >
-            <option value="all">All Status</option>
-            <option value="active">Active Only</option>
-            <option value="inactive">Inactive Only</option>
-          </select>
-          <select
-            className={`select-field ${styles.filterSelect}`}
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value)}
-          >
-            <option value="name">Sort by Name</option>
-            <option value="joiningDate">Sort by Joining Date</option>
-          </select>
         </div>
 
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={() => setAddOpen(true)}
+        <div className={styles.segment} role="group" aria-label="Filter by status">
+          {STATUS_FILTERS.map((f) => (
+            <button
+              key={f.value}
+              type="button"
+              className={styles.segmentBtn}
+              aria-pressed={status === f.value}
+              onClick={() => {
+                setStatus(f.value);
+                setPage(1);
+              }}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+
+        <select
+          className={`select-field ${styles.sortSelect}`}
+          value={sortBy}
+          onChange={(e) => {
+            setSortBy(e.target.value);
+            setPage(1);
+          }}
+          aria-label="Sort employees"
         >
-          <AddIcon fontSize="small" />
-          <span>Add Employee</span>
+          <option value="name">Sort by name</option>
+          <option value="joiningDate">Sort by joining date</option>
+        </select>
+
+        <button type="button" className={`btn btn-primary ${styles.addBtn}`} onClick={openAdd}>
+          <Plus size={18} />
+          <span>Add employee</span>
         </button>
       </div>
 
-      <div className="card">
+      {/* List */}
+      <div className={`card ${styles.listCard}`}>
+        <div className={styles.listHead} aria-hidden>
+          <span>Employee</span>
+          <span>ID</span>
+          <span>Designation</span>
+          <span>Joined</span>
+          <span>Status</span>
+          <span>Today</span>
+          <span>Actions</span>
+        </div>
+
         {loading ? (
-          <div style={{ padding: 32, textAlign: 'center', color: 'var(--muted)' }}>
-            Loading employees...
-          </div>
+          <ul className={styles.list} aria-busy="true" aria-label="Loading employees">
+            {SLOT_MARKERS.slice(0, 5).map((i) => (
+              <li key={i} className={styles.skeletonRow} />
+            ))}
+          </ul>
         ) : employees.length === 0 ? (
           <div className="empty-state">
+            <Users size={36} className={styles.emptyIcon} aria-hidden />
             <div className="empty-state-title">No employees found</div>
-            <p>Try adjusting your search/filters or add a new employee.</p>
+            <p>Change the search or filter, or add a new employee.</p>
           </div>
         ) : (
-          <>
-            <div className="table-wrapper">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Employee</th>
-                    <th>Employee ID</th>
-                    <th>Designation</th>
-                    <th>Joining Date</th>
-                    <th>Status</th>
-                    <th>Today</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {employees.map((emp) => (
-                    <tr key={emp.id}>
-                      <td>
-                        <div>
-                          <strong>{emp.name}</strong>
-                        </div>
-                        <small style={{ color: 'var(--muted)' }}>{emp.email}</small>
-                      </td>
-                      <td>{emp.employeeCode}</td>
-                      <td>{emp.designation}</td>
-                      <td>{formatDisplayDate(emp.joiningDate)}</td>
-                      <td>
-                        <span
-                          className={`badge ${
-                            emp.isActive ? 'badge-success' : 'badge-danger'
-                          }`}
-                        >
-                          {emp.isActive ? 'Active' : 'Inactive'}
-                        </span>
-                      </td>
-                      <td>
-                        <strong>{emp.submittedToday ?? 0}/8</strong> slots
-                      </td>
-                      <td>
-                        <div className={styles.actionsCell}>
-                          <Link
-                            href={`/admin/reports?employeeId=${emp.id}`}
-                            className={styles.iconBtn}
-                            title="View Daily Reports"
-                          >
-                            <AssignmentIcon fontSize="inherit" />
-                            <span>Reports</span>
-                          </Link>
-                          <button
-                            type="button"
-                            className={styles.iconBtn}
-                            onClick={() => openEditModal(emp)}
-                            title="Edit Details"
-                          >
-                            <EditIcon fontSize="inherit" />
-                            <span>Edit</span>
-                          </button>
-                          <button
-                            type="button"
-                            className={styles.iconBtn}
-                            onClick={() => setResetEmp(emp)}
-                            title="Reset Password"
-                          >
-                            <LockResetIcon fontSize="inherit" />
-                            <span>Reset</span>
-                          </button>
-                          <button
-                            type="button"
-                            className={styles.iconBtn}
-                            onClick={() => handleToggleStatus(emp)}
-                          >
-                            {emp.isActive ? 'Deactivate' : 'Activate'}
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+          <ul className={styles.list}>
+            {employees.map((emp) => {
+              const submitted = emp.submittedToday ?? 0;
+              const level = getSlotLevel(submitted);
+              return (
+                <li key={emp.id} className={styles.row}>
+                  <div className={styles.person}>
+                    <span className={styles.avatar} data-active={emp.isActive}>
+                      {getInitials(emp.name) || <UserRound size={18} />}
+                    </span>
+                    <div className={styles.personText}>
+                      <strong className={styles.name}>{emp.name}</strong>
+                      <span className={styles.email}>{emp.email}</span>
+                    </div>
+                  </div>
 
-            <div className={styles.pagination}>
-              <span>
-                Showing page {page} of {totalPages} ({total} total)
-              </span>
-              <div className={styles.pageBtns}>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => p - 1)}
-                >
-                  Previous
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((p) => p + 1)}
-                >
-                  Next
-                </button>
-              </div>
+                  <div className={styles.cell} data-label="ID">
+                    {emp.employeeCode}
+                  </div>
+                  <div className={styles.cell} data-label="Designation">
+                    {emp.designation}
+                  </div>
+                  <div className={styles.cell} data-label="Joined">
+                    {formatDisplayDate(emp.joiningDate)}
+                  </div>
+                  <div className={styles.cell} data-label="Status">
+                    <span className={`badge ${emp.isActive ? 'badge-success' : 'badge-danger'}`}>
+                      {emp.isActive ? 'Active' : 'Inactive'}
+                    </span>
+                  </div>
+                  <div className={styles.cell} data-label="Today">
+                    <div
+                      className={styles.slots}
+                      data-level={level}
+                      role="img"
+                      aria-label={`${submitted} of ${DAILY_SLOTS} slots submitted today`}
+                    >
+                      <div className={styles.pips}>
+                        {SLOT_MARKERS.map((i) => (
+                          <span key={i} className={styles.pip} data-on={i < submitted} />
+                        ))}
+                      </div>
+                      <span className={styles.slotCount}>
+                        {submitted}/{DAILY_SLOTS}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className={styles.actions}>
+                    <Link
+                      href={`/admin/reports?employeeId=${emp.id}`}
+                      className={styles.iconBtn}
+                      title="View daily reports"
+                      aria-label={`View daily reports for ${emp.name}`}
+                    >
+                      <ClipboardList size={16} />
+                      <span>Reports</span>
+                    </Link>
+                    <button
+                      type="button"
+                      className={styles.iconBtn}
+                      onClick={() => openEdit(emp)}
+                      title="Edit details"
+                      aria-label={`Edit ${emp.name}`}
+                    >
+                      <Pencil size={16} />
+                      <span>Edit</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.iconBtn}
+                      onClick={() => setModal({ type: 'reset', emp })}
+                      title="Reset password"
+                      aria-label={`Reset password for ${emp.name}`}
+                    >
+                      <KeyRound size={16} />
+                      <span>Reset</span>
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.iconBtn} ${emp.isActive ? styles.danger : styles.success}`}
+                      onClick={() => handleToggleStatus(emp)}
+                      title={emp.isActive ? 'Deactivate' : 'Activate'}
+                      aria-label={`${emp.isActive ? 'Deactivate' : 'Activate'} ${emp.name}`}
+                    >
+                      {emp.isActive ? <UserX size={16} /> : <UserCheck size={16} />}
+                      <span>{emp.isActive ? 'Deactivate' : 'Activate'}</span>
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        {!loading && employees.length > 0 && (
+          <div className={styles.pagination}>
+            <span>
+              Page {page} of {totalPages} · {total} employees
+            </span>
+            <div className={styles.pageBtns}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => p - 1)}
+              >
+                <ChevronLeft size={16} />
+                <span>Previous</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={page >= totalPages}
+                onClick={() => setPage((p) => p + 1)}
+              >
+                <span>Next</span>
+                <ChevronRight size={16} />
+              </button>
             </div>
-          </>
+          </div>
         )}
       </div>
 
-      {/* Add Employee Modal */}
-      <Modal
-        isOpen={addOpen}
-        onClose={() => setAddOpen(false)}
-        title="Add New Employee"
-      >
-        <form className={styles.modalForm} onSubmit={handleAddSubmit}>
-          <div className="form-group">
-            <label className="form-label">Full Name</label>
-            <input
-              type="text"
-              className="input-field"
-              value={formName}
-              onChange={(e) => setFormName(e.target.value)}
-              required
-            />
-          </div>
-          <div className="form-group">
-            <label className="form-label">Email Address</label>
-            <input
-              type="email"
-              className="input-field"
-              value={formEmail}
-              onChange={(e) => setFormEmail(e.target.value)}
-              required
-            />
-          </div>
-          <div className="form-group">
-            <label className="form-label">Employee ID (Unique)</label>
-            <input
-              type="text"
-              className="input-field"
-              placeholder="e.g. EMP-001"
-              value={formCode}
-              onChange={(e) => setFormCode(e.target.value)}
-              required
-            />
-          </div>
-          <div className="form-group">
-            <label className="form-label">Designation</label>
-            <input
-              type="text"
-              className="input-field"
-              placeholder="e.g. Software Engineer"
-              value={formDesig}
-              onChange={(e) => setFormDesig(e.target.value)}
-              required
-            />
-          </div>
-          <div className="form-group">
-            <label className="form-label">Joining Date</label>
-            <input
-              type="date"
-              className="input-field"
-              value={formJoining}
-              onChange={(e) => setFormJoining(e.target.value)}
-              required
-            />
-          </div>
-          <div className="form-group">
-            <label className="form-label">Temporary Password</label>
-            <input
-              type="password"
-              className="input-field"
-              minLength={6}
-              value={formPassword}
-              onChange={(e) => setFormPassword(e.target.value)}
-              required
-            />
-          </div>
-          <div className={styles.modalFooter}>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setAddOpen(false)}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={submitting}
-            >
-              {submitting ? 'Creating...' : 'Create Employee'}
-            </button>
-          </div>
-        </form>
-      </Modal>
+      {/* Add / Edit / Reset modal */}
+      <Modal isOpen={modal !== null} onClose={closeModal} title={modalTitle}>
+        <form className={styles.modalForm} onSubmit={handleSubmit}>
+          {isFormModal && (
+            <>
+              <div className={styles.formGrid}>
+                <div className="form-group">
+                  <label className="form-label" htmlFor="emp-name">Full name</label>
+                  <input
+                    id="emp-name"
+                    type="text"
+                    className="input-field"
+                    value={form.name}
+                    onChange={(e) => setField('name', e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label" htmlFor="emp-email">Email address</label>
+                  <input
+                    id="emp-email"
+                    type="email"
+                    className="input-field"
+                    value={form.email}
+                    onChange={(e) => setField('email', e.target.value)}
+                    required
+                  />
+                </div>
+                {modal?.type === 'add' && (
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="emp-code">Employee ID</label>
+                    <input
+                      id="emp-code"
+                      type="text"
+                      className="input-field"
+                      placeholder="e.g. EMP-001"
+                      value={form.employeeCode}
+                      onChange={(e) => setField('employeeCode', e.target.value)}
+                      required
+                    />
+                  </div>
+                )}
+                <div className="form-group">
+                  <label className="form-label" htmlFor="emp-desig">Designation</label>
+                  <input
+                    id="emp-desig"
+                    type="text"
+                    className="input-field"
+                    placeholder="e.g. Software Engineer"
+                    value={form.designation}
+                    onChange={(e) => setField('designation', e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label" htmlFor="emp-join">Joining date</label>
+                  <input
+                    id="emp-join"
+                    type="date"
+                    className="input-field"
+                    value={form.joiningDate}
+                    onChange={(e) => setField('joiningDate', e.target.value)}
+                    required
+                  />
+                </div>
+                {modal?.type === 'add' && (
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="emp-pass">Temporary password</label>
+                    <div className={styles.passwordWrap}>
+                      <input
+                        id="emp-pass"
+                        type={showPassword ? 'text' : 'password'}
+                        className="input-field"
+                        minLength={6}
+                        placeholder="Minimum 6 characters"
+                        value={form.password}
+                        onChange={(e) => setField('password', e.target.value)}
+                        required
+                      />
+                      {passwordToggle}
+                    </div>
+                  </div>
+                )}
+              </div>
 
-      {/* Edit Employee Modal */}
-      <Modal
-        isOpen={Boolean(editEmp)}
-        onClose={() => setEditEmp(null)}
-        title={`Edit Employee — ${editEmp?.name || ''}`}
-      >
-        <form className={styles.modalForm} onSubmit={handleEditSubmit}>
-          <div className="form-group">
-            <label className="form-label">Full Name</label>
-            <input
-              type="text"
-              className="input-field"
-              value={formName}
-              onChange={(e) => setFormName(e.target.value)}
-              required
-            />
-          </div>
-          <div className="form-group">
-            <label className="form-label">Email Address</label>
-            <input
-              type="email"
-              className="input-field"
-              value={formEmail}
-              onChange={(e) => setFormEmail(e.target.value)}
-              required
-            />
-          </div>
-          <div className="form-group">
-            <label className="form-label">Designation</label>
-            <input
-              type="text"
-              className="input-field"
-              value={formDesig}
-              onChange={(e) => setFormDesig(e.target.value)}
-              required
-            />
-          </div>
-          <div className="form-group">
-            <label className="form-label">Joining Date</label>
-            <input
-              type="date"
-              className="input-field"
-              value={formJoining}
-              onChange={(e) => setFormJoining(e.target.value)}
-              required
-            />
-          </div>
-          <div className={styles.modalFooter}>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setEditEmp(null)}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={submitting}
-            >
-              {submitting ? 'Saving...' : 'Save Changes'}
-            </button>
-          </div>
-        </form>
-      </Modal>
+              <label className={styles.checkRow}>
+                <input
+                  type="checkbox"
+                  checked={form.isActive}
+                  onChange={(e) => setField('isActive', e.target.checked)}
+                />
+                <span>Account is active</span>
+              </label>
+            </>
+          )}
 
-      {/* Reset Password Modal */}
-      <Modal
-        isOpen={Boolean(resetEmp)}
-        onClose={() => setResetEmp(null)}
-        title={`Reset Password — ${resetEmp?.name || ''}`}
-      >
-        <form className={styles.modalForm} onSubmit={handleResetPassword}>
-          <div className="form-group">
-            <label className="form-label">New Password</label>
-            <input
-              type="password"
-              className="input-field"
-              minLength={6}
-              placeholder="Minimum 6 characters"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              required
-            />
-          </div>
+          {modal?.type === 'reset' && (
+            <div className="form-group">
+              <label className="form-label" htmlFor="emp-newpass">New password</label>
+              <div className={styles.passwordWrap}>
+                <input
+                  id="emp-newpass"
+                  type={showPassword ? 'text' : 'password'}
+                  className="input-field"
+                  minLength={6}
+                  placeholder="Minimum 6 characters"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  required
+                />
+                {passwordToggle}
+              </div>
+            </div>
+          )}
+
           <div className={styles.modalFooter}>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setResetEmp(null)}
-            >
+            <button type="button" className="btn btn-secondary" onClick={closeModal}>
               Cancel
             </button>
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={submitting}
-            >
-              {submitting ? 'Resetting...' : 'Reset Password'}
+            <button type="submit" className="btn btn-primary" disabled={submitting}>
+              {submitting && <Loader2 size={16} className={styles.spin} />}
+              <span>{submitLabel}</span>
             </button>
           </div>
         </form>

@@ -1,0 +1,131 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  EMPLOYEE
+}
+
+model User {
+  id            String       @id @default(cuid())
+  name          String
+  email         String       @unique
+  employeeCode  String       @unique @map("employee_code")
+  passwordHash  String       @map("password_hash")
+  role          Role         @default(EMPLOYEE)
+  designation   String
+  joiningDate   DateTime     @map("joining_date") @db.Date
+  isActive      Boolean      @default(true) @map("is_active")
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz()
+
+  workReports   WorkReport[]
+  auditLogs     AuditLog[]
+
+  @@index([role])
+  @@index([isActive])
+  @@map("users")
+}
+
+model WorkSlot {
+  id              Int          @id @default(autoincrement())
+  slotNumber      Int          @unique @map("slot_number")
+  startTime       String       @map("start_time")
+  endTime         String       @map("end_time")
+  durationMinutes Int          @default(60) @map("duration_minutes")
+  isActive        Boolean      @default(true) @map("is_active")
+
+  workReports     WorkReport[]
+
+  @@map("work_slots")
+}
+
+model WorkReport {
+  id              String   @id @default(cuid())
+  employeeId      String   @map("employee_id")
+  workDate        DateTime @map("work_date") @db.Date
+  workSlotId      Int      @map("work_slot_id")
+  projectName     String?  @map("project_name")
+  workDescription String   @map("work_description")
+  additionalNotes String?  @map("additional_notes")
+  documentUrl     String?  @map("document_url")
+  documentName    String?  @map("document_name")
+  documents       Json?    @map("documents")
+  submittedAt     DateTime @default(now()) @map("submitted_at") @db.Timestamptz()
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz()
+  isLate          Boolean  @default(false) @map("is_late")
+
+  employee        User     @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  workSlot        WorkSlot @relation(fields: [workSlotId], references: [id], onDelete: Restrict)
+
+  @@unique([employeeId, workDate, workSlotId])
+  @@index([employeeId])
+  @@index([workDate])
+  @@index([submittedAt])
+  @@index([workSlotId])
+  @@index([employeeId, workDate])
+  @@map("work_reports")
+}
+
+model WorkdaySettings {
+  id                          Int      @id @default(1)
+  companyName                 String   @default("Employee Worklog") @map("company_name")
+  dateFormat                  String   @default("DD MMM YYYY") @map("date_format")
+  startTime                   String   @default("11:00") @map("start_time")
+  endTime                     String   @default("19:00") @map("end_time")
+  slotDurationMinutes         Int      @default(60) @map("slot_duration_minutes")
+  timezone                    String   @default("Asia/Kolkata")
+  allowLateSubmissions        Boolean  @default(true) @map("allow_late_submissions")
+  allowPreviousDateReports    Boolean  @default(true) @map("allow_previous_date_reports")
+  allowReportEditing          Boolean  @default(true) @map("allow_report_editing")
+  lateSubmissionDeadlineHours Int      @default(24) @map("late_submission_deadline_hours")
+  weeklyOffDays               Int[]    @default([0]) @map("weekly_off_days")
+  createdAt                   DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt                   DateTime @updatedAt @map("updated_at") @db.Timestamptz()
+
+  @@map("workday_settings")
+}
+
+model Holiday {
+  id          String   @id @default(cuid())
+  holidayName String   @map("holiday_name")
+  holidayDate DateTime @unique @map("holiday_date") @db.Date
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  @@index([holidayDate])
+  @@map("holidays")
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String   @map("user_id")
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String   @map("entity_id")
+  oldValues  Json?    @map("old_values")
+  newValues  Json?    @map("new_values")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  user       User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId])
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model Project {
+  id          String   @id @default(cuid())
+  projectName String   @unique @map("project_name")
+  description String?
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  @@map("projects")
+}

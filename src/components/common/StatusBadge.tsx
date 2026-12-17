@@ -3,7 +3,7 @@ import { SlotStatus } from '@/types';
 
 const STATUS_MAP: Record<SlotStatus, { label: string; className: string }> = {
   SUBMITTED: { label: 'Submitted', className: 'badge badge-success' },
-  LATE_SUBMITTED: { label: 'Late Submitted', className: 'badge badge-warning' },
+  LATE_SUBMITTED: { label: 'Submitted', className: 'badge badge-success' },
   IN_PROGRESS: { label: 'In Progress', className: 'badge badge-neutral' },
   PENDING: { label: 'Pending', className: 'badge badge-muted' },
   MISSED: { label: 'Missed', className: 'badge badge-danger' },
